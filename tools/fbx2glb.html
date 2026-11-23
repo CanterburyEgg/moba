@@ -1,0 +1,85 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FBX -> GLB converter (asset pipeline)</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<pre id="log">converting...</pre>
+<script type="module">
+// Converts the shipped .fbx files listed in the game manifests into .glb (same three.js FBXLoader the game used, then
+// GLTFExporter). Base models (key 'idle' / 'idleFbxB64' / '*Idle') keep mesh + skeleton + clip; every other file keeps
+// only the skeleton + its clip. Embedded textures are dropped (each group ships its texture separately).
+// Output goes to the console as chunks: FBXOUT <group>/<name>.glb <i>/<n> <base64>  (fbx2glb.py writes the files).
+// Open from the local server: /moba/tools/fbx2glb.html?groups=brawler,coyote
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+const log = (s) => { document.getElementById('log').textContent += '\n' + s; console.log(s); };
+const groups = (new URLSearchParams(location.search).get('groups') || '').split(',').filter(Boolean);
+const isBase = (key) => /^idle(FbxB64)?$/.test(key) || /Idle$/.test(key);
+const EMPTY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=';
+const mgr = new THREE.LoadingManager();
+mgr.setURLModifier((url) => (url.startsWith('blob:') || url.startsWith('data:') ? url : EMPTY_PNG));
+const fbxLoader = new FBXLoader(mgr);
+const exporter = new GLTFExporter();
+
+function loadManifest(group) {
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = '../assets/game/' + group + '/manifest.js?t=' + Date.now();
+    s.onload = () => { const list = window.__assetManifests || []; window.__assetManifests = []; resolve(list); };
+    s.onerror = () => resolve([]);
+    document.body.appendChild(s);
+  });
+}
+function toB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+(async () => {
+  for (const group of groups) {
+    const mans = await loadManifest(group);
+    for (const m of mans) {
+      for (const key of Object.keys(m)) {
+        const e = m[key];
+        if (!e || typeof e !== 'object' || !/\.fbx$/i.test(e.file || '')) continue;
+        const buf = await (await fetch('../assets/game/' + group + '/' + e.file)).arrayBuffer();
+        const obj = fbxLoader.parse(buf, '');
+        // drop textures (exported images would duplicate the group's texture file)
+        obj.traverse((ch) => {
+          if (!ch.material) return;
+          (Array.isArray(ch.material) ? ch.material : [ch.material]).forEach((mt) => {
+            ['map', 'normalMap', 'specularMap', 'emissiveMap', 'bumpMap', 'alphaMap', 'aoMap', 'lightMap'].forEach((k) => { if (mt[k]) mt[k] = null; });
+          });
+        });
+        const base = isBase(key);
+        if (!base) {
+          // animation-only: keep bones / groups, drop meshes
+          const meshes = [];
+          obj.traverse((ch) => { if (ch.isMesh || ch.isSkinnedMesh) meshes.push(ch); });
+          meshes.forEach((ms) => ms.parent && ms.parent.remove(ms));
+        }
+        const out = await new Promise((res, rej) => exporter.parse(obj, res, rej, { binary: true, animations: obj.animations, onlyVisible: false }));
+        const name = e.file.replace(/\.fbx$/i, '.glb');
+        const b64 = toB64(out);
+        const CH = 30000, n = Math.ceil(b64.length / CH);
+        for (let i = 0; i < n; i++) console.log('FBXOUT ' + group + '/' + name + ' ' + i + '/' + n + ' ' + b64.slice(i * CH, (i + 1) * CH));
+        log(group + '/' + e.file + ' -> ' + name + ' (' + (base ? 'model' : 'clip') + ', ' + Math.round(out.byteLength / 1024) + ' KB, ' + obj.animations.length + ' clip)');
+      }
+    }
+  }
+  console.log('FBXDONE');
+})().catch((err) => { console.log('FBXERR ' + (err && err.stack || err)); console.log('FBXDONE'); });
+</script>
+</body>
+</html>

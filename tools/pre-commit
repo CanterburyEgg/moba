@@ -1,0 +1,15 @@
+#!/bin/sh
+# Pre-commit guard: refuse to commit any staged file over MAX_MB (catches raw source models: those are 30-50 MB).
+# Install (from the repo root): cp tools/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+MAX_MB=15
+max=$((MAX_MB * 1024 * 1024))
+fail=0
+for f in $(git diff --cached --name-only --diff-filter=AM); do
+  [ -f "$f" ] || continue
+  size=$(wc -c < "$f" | tr -d ' ')
+  if [ "$size" -gt "$max" ]; then
+    echo "pre-commit: $f is $((size / 1024 / 1024)) MB (limit ${MAX_MB} MB). Compress it or keep it out of git." >&2
+    fail=1
+  fi
+done
+exit $fail

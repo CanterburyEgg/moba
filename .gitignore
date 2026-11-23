@@ -1,0 +1,9 @@
+# Only assets/game/ ships. Everything else under assets/ is local source material
+# (concept art, previews, raw and untextured models, Mixamo FBX, zips) and stays out of git.
+/assets/*
+!/assets/game/
+*.fbx
+*.zip
+
+.DS_Store
+__pycache__/
