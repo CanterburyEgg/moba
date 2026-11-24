@@ -25,3 +25,5 @@ Everything else under `assets/` is local source material and is git-ignored.
   `cp tools/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit`.
 
 Design and progress notes are in the `*.md` files at the top level (start with `REFACTOR_NOTES.md`).
+`AGENTS.md` has the working notes for AI agents: test commands, dev URL flags, what's queued.
+Headless checks: `tools/headless.sh talenttest | itemtest | shot <out.png> <query>`.
