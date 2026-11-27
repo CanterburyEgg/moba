@@ -6,7 +6,50 @@
 // Map structure models: assets/game/map/manifest.js (plain GLB files) -> window.MOBA_MAP_TEMPLATES -> engine rebuilds structures.
 // Missing bundle or a parse error just leaves the old primitive structures in place.
 // Bump when a map/jungle/golem/minion bundle changes, so browsers (localhost server) don't keep serving the old copy
-const MAP_BUNDLE_VER = '2026-11-23a';
+const MAP_BUNDLE_VER = '2026-11-27a';
+
+// Props: an untextured mesh (no UVs / texture yet) gets a flat stand-in color until its textured GLB replaces it
+const PROP_STANDIN = {
+  monolith: { color: 0x4c1d95, roughness: 0.35, metalness: 0.2 },
+  pitPost: { color: 0x6b7280, roughness: 0.55, metalness: 0.5 },
+  ward: { color: 0xb08d57, roughness: 0.6, metalness: 0.3 },
+  bearTrap: { color: 0x4b5563, roughness: 0.45, metalness: 0.7 },
+  spyglass: { color: 0xc8a14a, roughness: 0.4, metalness: 0.6 }
+};
+function preparePropTemplate(name, root) {
+  root.traverse((ch) => {
+    if (!ch.isMesh) return;
+    if (!ch.geometry.attributes.normal) ch.geometry.computeVertexNormals();
+    if (!ch.material || !ch.material.map) ch.material = new THREE.MeshStandardMaterial(PROP_STANDIN[name] || { color: 0x999999 });
+    ch.castShadow = true;
+    ch.receiveShadow = true;
+  });
+  return root;
+}
+// A fresh copy of a prop: sizeTo(size) -> scale factor. Origin at the bottom center (opts.center: at the box center).
+// opts.ownMaterials clones the materials (for per-copy fades / glows). Returns { obj, size, mats } or null if not loaded.
+function propModel(name, sizeTo, opts) {
+  const T = window.MOBA_PROP_TEMPLATES;
+  if (!T || !T[name]) return null;
+  opts = opts || {};
+  const inner = T[name].clone(true);
+  const mats = [];
+  inner.traverse((ch) => {
+    if (!ch.isMesh) return;
+    if (opts.ownMaterials) ch.material = ch.material.clone();
+    mats.push(ch.material);
+  });
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const size = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, opts.center ? -c.y : -box.min.y, -c.z);
+  const k = sizeTo(size);
+  const obj = new THREE.Group();
+  obj.scale.setScalar(k);
+  obj.add(inner);
+  return { obj, size: size.multiplyScalar(k), mats, inner };
+}
 async function loadMapModels() {
   if (!window.MOBA_MAP_MODELS) await loadScriptAsync('assets/game/map/manifest.js?v=' + MAP_BUNDLE_VER);
   const src = window.MOBA_MAP_MODELS;
@@ -34,6 +77,18 @@ async function loadMapModels() {
   Object.keys(tmpl).forEach((k) => { if (!tmpl[k]) delete tmpl[k]; });
   window.MOBA_MAP_TEMPLATES = tmpl;
   if (phase1Engine && phase1Engine.notifyMapModelsReady) phase1Engine.notifyMapModelsReady();
+
+  // Props (hero kit pieces + map dressing): assets/game/props/manifest.js -> window.MOBA_PROP_TEMPLATES (see propModel)
+  if (!window.MOBA_PROP_MODELS) await loadScriptAsync('assets/game/props/manifest.js?v=' + MAP_BUNDLE_VER);
+  const pm = window.MOBA_PROP_MODELS;
+  if (pm) {
+    const names = ['monolith', 'pitPost', 'ward', 'bearTrap', 'spyglass'];
+    const scenes = await Promise.all(names.map((n) => opt(pm[n + 'GlbB64'])));
+    const props = {};
+    names.forEach((n, i) => { if (scenes[i]) props[n] = preparePropTemplate(n, scenes[i]); });
+    window.MOBA_PROP_TEMPLATES = props;
+    if (phase1Engine && phase1Engine.notifyPropModelsReady) phase1Engine.notifyPropModelsReady();
+  }
 
   // Jungle models (trees + camp monsters): assets/game/jungle/manifest.js -> window.MOBA_JUNGLE_TEMPLATES -> engine swaps them in
   if (!window.MOBA_JUNGLE_MODELS) await loadScriptAsync('assets/game/jungle/manifest.js?v=' + MAP_BUNDLE_VER);
@@ -201,13 +256,17 @@ async function bootArenaWithLoadingBar() {
     loadScriptAsync('js/clipscan.js').then(() => window.__runClipScan && window.__runClipScan());
   }
   // Dev: ?hero=<id> starts as that hero; &heroshot[=action] logs a close-up (action: punch|kick|slide|run|...)
+  // Dev: &wtf starts with no cooldowns / level locks (the HUD's 0 CD button)
+  if (/[?&]wtf(&|$)/.test(location.search)) wtfMode = true;
   const hm = /[?&]hero=([a-z]+)/.exec(location.search);
   if (hm) switchHero(hm[1]);
   const hs = /[?&]heroshot(?:=([a-zA-Z]+))?/.exec(location.search);
   if (hs) {
     const act = hs[1];
     if (act === 'run') { keys.KeyD = true; }
-    else if (act === 'Q' || act === 'E' || act === 'R') { setTimeout(() => castKey(act), 600); }
+    // (abilities aim a step in front of the hero, so ground-targeted casts land in the shot)
+    else if (act === 'Q' || act === 'E' || act === 'R') { setTimeout(() => { aimWorld.set(hero.x + Math.sin(hero.facing || 0) * 1.5, 0, hero.z + Math.cos(hero.facing || 0) * 1.5); castKey(act); }, 600); }
+    else if (act === 'F') { setTimeout(() => { aimWorld.set(hero.x + Math.sin(hero.facing || 0) * 1.5, 0, hero.z + Math.cos(hero.facing || 0) * 1.5); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })); }, 600); } // ward
     else if (act === 'lmb') { setTimeout(() => tryAttack(), 600); }
     else if (act && actions[act]) setTimeout(() => fadeToAction(actions[act], 0.05, true, 1.0, 0), 600);
     const dh = /[?&]shotdelay=(\d+)/.exec(location.search);
@@ -257,7 +316,7 @@ async function bootArenaWithLoadingBar() {
 }
 
 function logHeroShot() {
-  console.log('HERODBG ' + JSON.stringify({ kickAnim: hero.kickAnim, oneShot: oneShotActive, act: activeAction && activeAction.getClip().name, t: activeAction && +activeAction.time.toFixed(2), ts: activeAction && activeAction.getEffectiveTimeScale(), cdQ: hero.cdQ }));
+  console.log('HERODBG ' + JSON.stringify({ x: +hero.x.toFixed(1), z: +hero.z.toFixed(1), kickAnim: hero.kickAnim, oneShot: oneShotActive, act: activeAction && activeAction.getClip().name, t: activeAction && +activeAction.time.toFixed(2), ts: activeAction && activeAction.getEffectiveTimeScale(), cdQ: hero.cdQ }));
   const cam = new THREE.PerspectiveCamera(35, renderer.domElement.width / renderer.domElement.height, 0.1, 200);
   const yaw = /[?&]shotat=/.test(location.search) ? 0 : heroPivot.rotation.y; // shotat: views measured from +z (first ~ front of a +z-facing unit)
   // &shotbone=<Bone>[&shotdist=m]: three close-ups (front / side / back-ish) around one bone, side by side

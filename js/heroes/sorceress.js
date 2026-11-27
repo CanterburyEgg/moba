@@ -234,18 +234,32 @@ function spawnStarfallPillar(actor, tx, tz, radius, delay, dmg, isFromQ, slowDur
   return p;
 }
 
-// Spawn Sorceress R (Cataclysm Monolith): 5.0s expanding arcane field (2.0m -> 4.5m)
-// flags: { heavy (3R Heavy Gravity slow), horizon (10R Event Horizon at the end) }
-function spawnCataclysmMonolith(tx, tz, castId, st, flags) {
-  if (sorcMonolith) scene.remove(sorcMonolith.grp);
-  const grp = new THREE.Group();
-
+// The floating Monolith itself (player and bot casts): the monolith prop when it's loaded (assets/game/props), else the
+// code-built octahedron. Centered on its own origin at y 1.85, so callers can spin and bob it.
+function makeMonolithObelisk() {
+  const m = typeof propModel === 'function' && propModel('monolith', (sz) => 3.2 / sz.y, { center: true, ownMaterials: true });
+  if (m) {
+    // a violet inner glow over the texture (the texture itself lights it, so painted runes / cracks read brightest)
+    m.mats.forEach((mt) => { mt.emissive = new THREE.Color(0xd946ef); mt.emissiveIntensity = mt.map ? 0.55 : 0.2; if (mt.map) mt.emissiveMap = mt.map; });
+    m.obj.position.y = 1.85;
+    return m.obj;
+  }
   const obelisk = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.68, 0),
     new THREE.MeshStandardMaterial({ color: 0x3b0764, emissive: 0xd946ef, emissiveIntensity: 0.75, roughness: 0.25, metalness: 0.8 })
   );
   obelisk.scale.set(0.85, 2.4, 0.85);
   obelisk.position.y = 1.85;
+  return obelisk;
+}
+
+// Spawn Sorceress R (Cataclysm Monolith): 5.0s expanding arcane field (2.0m -> 4.5m)
+// flags: { heavy (3R Heavy Gravity slow), horizon (10R Event Horizon at the end) }
+function spawnCataclysmMonolith(tx, tz, castId, st, flags) {
+  if (sorcMonolith) scene.remove(sorcMonolith.grp);
+  const grp = new THREE.Group();
+
+  const obelisk = makeMonolithObelisk();
   grp.add(obelisk);
 
   const zoneRing = new THREE.Mesh(

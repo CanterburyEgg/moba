@@ -91,6 +91,19 @@ window.MOBA_COMBAT.visionSources.push((team) => {
 });
 function makeTrapMesh() {
   const g = new THREE.Group();
+  // the bear trap prop when it's loaded (assets/game/props); its jaws are one piece with the base, so the snap squeezes the
+  // whole trap shut across its spring bar instead of swinging separate jaws
+  const pm = typeof propModel === 'function' && propModel('bearTrap', (sz) => 1.0 / Math.max(sz.x, sz.z), { ownMaterials: true });
+  if (pm) {
+    pm.mats.forEach((mt) => { mt.transparent = true; });
+    const shut = new THREE.Group();
+    shut.add(pm.obj);
+    g.add(shut);
+    g.userData.jaws = [];
+    g.userData.shut = shut;
+    g.userData.mats = pm.mats;
+    return g;
+  }
   const iron = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.7, roughness: 0.45, transparent: true });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.05, 14), iron);
   base.position.y = 0.03;
@@ -114,7 +127,7 @@ function makeTrapMesh() {
     jaws.push(jaw);
   }
   g.userData.jaws = jaws;
-  g.userData.mat = iron;
+  g.userData.mats = [iron];
   return g;
 }
 function throwTrap(actor, tx, tz) {
@@ -163,6 +176,8 @@ function updateTraps(dt) {
     } else if (tr.state === 'snapped') {
       tr.snapT -= dt;
       m.userData.jaws.forEach((j) => { j.rotation.z = THREE.MathUtils.lerp(j.rotation.z, j.userData.side * 1.25, 0.5); });
+      const shut = m.userData.shut;
+      if (shut) { shut.scale.z = THREE.MathUtils.lerp(shut.scale.z, 0.3, 0.5); shut.scale.y = THREE.MathUtils.lerp(shut.scale.y, 2.2, 0.5); }
       if (tr.snapT <= 0) { removeTrap(i); continue; }
     }
     // who sees it: its own team always; enemies only while it's in the air / arming (and in their vision),
@@ -174,7 +189,7 @@ function updateTraps(dt) {
       else op = inVision ? 1 : 0;
     } else if (tr.state === 'armed') op = 0.55;
     m.visible = op > 0;
-    m.userData.mat.opacity = op;
+    m.userData.mats.forEach((mt) => { mt.opacity = op; });
   }
 }
 // first enemy hero standing on an armed trap (the player's traps also catch training dummies)

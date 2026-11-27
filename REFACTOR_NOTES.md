@@ -110,10 +110,14 @@ Merged into `main` (2026-11-08). Verification: `arena3d.html?selftest` must matc
   Space to snap back onto the hero (`camLocked` / `camFocus` in core.js, camera block in loop.js).
 - [ ] **See-through walls (pinned 2026-11-10)**: when the player (or something they need to see) is behind a wall, tree
   or other tall map piece from the camera's point of view, fade that piece out so you can always see yourself.
-- [ ] **Spyglass prop**: replace the code-built stand-in on the lookout deck with a real model (next model batch).
+- [ ] **Spyglass prop**: replace the code-built stand-in on the lookout deck with a real model. Code in 2026-11-27 (model
+  batch 2026-11-22); waiting on the texture.
 - [ ] **Pit guardian (Behemoth) rig**: four-legged, so Mixamo can't rig it; check for an auto-rigger that handles quadrupeds, else rig it in code.
 - [ ] **Fog of war darkening (pinned 2026-11-11)**: darken the ground/map in areas the player's team can't currently see
   (the engine already answers "is this point visible" for hiding enemies; drive a dark overlay from the same vision).
+- [ ] **Bot wards (noted 2026-11-27)**: only the player places Observer Wards (F, `placeWard` in the engine); bots never
+  do. Give bots their own ward charges and a simple routine (drop one at a river / jungle entrance or the boss pit now and
+  then), and let the enemy team's wards feed Chaos vision the way allied wards feed ours.
 - [ ] **Imp turret health (noted 2026-11-11)**: the planted cannon has no HP or health bar yet, so enemies can't hit it.
   Give it HP plus an overhead bar, make it targetable by bots, minions and towers, and when it's destroyed the Imp has
   to salvage the scrap to get his cannon back (DESIGN_RULES.md). Wrench hits repair it.
@@ -161,8 +165,11 @@ Merged into `main` (2026-11-08). Verification: `arena3d.html?selftest` must matc
      Chrome with `--disable-extensions`: a managed extension silently blocks `js/arena/models.js` (the error reads
      "Failed to load js/arena/models.js" and the server never sees the request).
   6. Next: move `moba/` to its own repo `moba` with fresh history (URL stays /moba/), then delete it from this repo.
-- [ ] **Model batch 2026-11-22 (meshes done, texture next)**: monolith, pit post, ward (`assets/props/<name>/`), spyglass
-  (`assets/map/spyglass/`), bear trap (weak mesh: one jaw toothless, springs became a bar; texture as is or re-roll).
+- [ ] **Model batch 2026-11-22 (meshes done, code in 2026-11-27, texture next)**: monolith, pit post, ward
+  (`assets/props/<name>/`), spyglass (`assets/map/spyglass/`), bear trap (weak mesh: one jaw toothless, springs became a
+  bar; texture as is or re-roll). New `props` asset group with untextured stand-ins; monolith (Sorceress R), pit posts
+  (Brawler arena), spyglass (lookout deck, head sweeps), bear trap (Coyote Q) and ward (Observer Ward, F) use them.
+  Textured files drop in with add_asset (see AGENTS.md), no code change.
 - [x] **Model batch 2026-11-19 (in game 2026-11-21)**: lane wall + crumbled ends (whole south lane wall and the deck's
   front wall), gate arches (4 castle gates), lookout deck railing, pit shrine. Textured `_raw.glb` files are slimmed to
   `_game.glb` and added to `map_bundle.js` (31.7 MB now).

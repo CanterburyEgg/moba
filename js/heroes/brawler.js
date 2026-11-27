@@ -17,6 +17,41 @@ const COMBO = {
   resetAfterReady: 2.0   // back to the right hook after this many seconds without attacking
 };
 
+// The Pit Arena's 12 posts around the rim (player and bot casts). The pit post prop when it's loaded (assets/game/props):
+// its chain rings turned along the ring and its plaque facing in. Else code-built posts with a gold orb on top.
+function addPitPosts(group, radius, fallbackMat) {
+  const postModel = typeof propModel === 'function' && propModel('pitPost', (sz) => 2.6 / sz.y);
+  const postGeo = postModel ? null : new THREE.CylinderGeometry(0.16, 0.22, 2.35, 7);
+  const orbGeo = postModel ? null : new THREE.OctahedronGeometry(0.24, 0);
+  const orbMat = postModel ? null : new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const px = Math.cos(a) * radius;
+    const pz = Math.sin(a) * radius;
+    if (postModel) {
+      const pm = new THREE.Group(); // (holder: scalePitArena keeps it round while the ring shrinks)
+      pm.add(i ? postModel.obj.clone(true) : postModel.obj);
+      pm.userData.pitPost = true;
+      pm.position.set(px, 0, pz);
+      pm.rotation.y = -a - Math.PI / 2;
+      group.add(pm);
+      continue;
+    }
+    const post = new THREE.Mesh(postGeo, fallbackMat);
+    post.position.set(px, 1.17, pz);
+    post.castShadow = true;
+    group.add(post);
+    const orb = new THREE.Mesh(orbGeo, orbMat);
+    orb.position.set(px, 2.5, pz);
+    group.add(orb);
+  }
+}
+// 7L Shrinking Ring: squeeze the arena to k of its size, posts keep their thickness
+function scalePitArena(group, k) {
+  group.scale.set(k, 1, k);
+  group.children.forEach((ch) => { if (ch.userData.pitPost) ch.scale.set(1 / k, 1, 1 / k); });
+}
+
 // R The Pit Arena: build the 3D cage and register it as the active arena zone
 function buildArena3D(x, z) {
   if (arena) scene.remove(arena.group);
@@ -48,23 +83,7 @@ function buildArena3D(x, z) {
   rim.position.y = 0.04;
   group.add(rim);
 
-  // 12 Coliseum Iron & Brass Posts around the perimeter
-  const postGeo = new THREE.CylinderGeometry(0.16, 0.22, 2.35, 7);
-  const orbGeo = new THREE.OctahedronGeometry(0.24, 0);
-  const orbMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    const px = Math.cos(a) * radius;
-    const pz = Math.sin(a) * radius;
-    const post = new THREE.Mesh(postGeo, wallMat);
-    post.position.set(px, 1.17, pz);
-    post.castShadow = true;
-    group.add(post);
-
-    const orb = new THREE.Mesh(orbGeo, orbMat);
-    orb.position.set(px, 2.5, pz);
-    group.add(orb);
-  }
+  addPitPosts(group, radius, wallMat);
 
   group.position.set(x, 0, z);
   scene.add(group);
@@ -632,7 +651,7 @@ H.brawler = {
     const frac = THREE.MathUtils.clamp(1 - arena.life / arena.dur, 0, 1);
     arena.r = arena.r0 * (1 - SHRINK * frac);
     const k = arena.r / arena.r0;
-    arena.group.scale.set(k, 1, k);
+    scalePitArena(arena.group, k);
   },
 
   // Passive slot pip text ('' hides it)

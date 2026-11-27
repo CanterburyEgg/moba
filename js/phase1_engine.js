@@ -268,7 +268,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
       // visuals: lens glows when ready, ring fills while channeling, the pit glows faintly while revealed
       const ready = sg.cd <= 0;
       sg.lens.material.color.setHex(ready ? 0x7dd3fc : 0x334155);
-      sg.brass.emissive.setHex(ready && near ? 0x3b2a08 : 0x000000);
+      (sg.glowMats || [sg.brass]).forEach((m) => m.emissive.setHex(ready && near ? 0x3b2a08 : 0x000000));
       sg.ring.visible = sg.channel > 0;
       if (sg.ring.visible) {
         const u = sg.channel / SPY_CHANNEL;
@@ -566,6 +566,66 @@ window.MOBA_PHASE1_ENGINE = (function () {
       scene.add(tint);
       return { x, z, g, head, brass, lens, ring, tint, channel: 0, revealT: 0, cd: 0 };
     })();
+
+    // Swap the code-built spyglass for the spyglass prop (assets/game/props) once it's loaded. The prop is one mesh, so it's
+    // cut where the tube's mount meets the tripod: the top part becomes the head that sweeps, and the lens disc moves onto
+    // the end of the tube (it still shows ready / cooling down).
+    function applySpyglassModel() {
+      const sg = spyglass;
+      if (sg.modeled || typeof propModel !== 'function') return;
+      const pm = propModel('spyglass', (sz) => 1.45 / sz.y, { ownMaterials: true });
+      if (!pm) return;
+      sg.modeled = true;
+      pm.obj.updateMatrixWorld(true);
+      const Hm = pm.size.y, cutY = Hm * 0.63;
+      const v = new THREE.Vector3();
+      const heads = [];
+      let bx = 0, bz = 0, bn = 0;
+      pm.obj.traverse((mesh) => {
+        if (!mesh.isMesh) return;
+        const geo = mesh.geometry = mesh.geometry.clone(), pos = geo.attributes.position, M = mesh.matrixWorld; // (the template stays whole)
+        const wy = new Float32Array(pos.count);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(M);
+          wy[i] = v.y;
+          if (v.y > cutY - Hm * 0.08 && v.y < cutY) { bx += v.x; bz += v.z; bn++; } // the mount: the head's pivot
+        }
+        const idx = geo.index ? geo.index.array : Array.from({ length: pos.count }, (_, i) => i);
+        const lo = [], hi = [];
+        for (let i = 0; i < idx.length; i += 3) {
+          const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+          ((wy[a] + wy[b] + wy[c]) / 3 > cutY ? hi : lo).push(a, b, c);
+        }
+        const headGeo = geo.clone();
+        headGeo.setIndex(hi);
+        geo.setIndex(lo);
+        const head = new THREE.Mesh(headGeo, mesh.material);
+        head.castShadow = true;
+        head.position.copy(mesh.position); head.quaternion.copy(mesh.quaternion); head.scale.copy(mesh.scale);
+        mesh.parent.add(head);
+        heads.push(head);
+      });
+      sg.g.children.forEach((ch) => { ch.visible = false; });
+      sg.g.add(pm.obj);
+      sg.g.updateMatrixWorld(true);
+      const pivot = new THREE.Group();
+      pivot.position.set(bn ? bx / bn : 0, 0, bn ? bz / bn : 0);
+      sg.g.add(pivot);
+      pivot.updateMatrixWorld(true);
+      heads.forEach((h) => pivot.attach(h));
+      // lens on the objective end (the tube points +z, out over the valley)
+      pivot.updateMatrixWorld(true);
+      const hb = new THREE.Box3();
+      heads.forEach((h) => hb.expandByObject(h));
+      pivot.worldToLocal(hb.min); pivot.worldToLocal(hb.max);
+      const lens = sg.lens;
+      lens.parent.remove(lens);
+      lens.geometry = new THREE.CircleGeometry((hb.max.y - cutY) * 0.38, 20);
+      lens.position.set(0, (hb.max.y + cutY) * 0.5 + 0.03, hb.max.z + 0.01);
+      pivot.add(lens);
+      sg.head = pivot;
+      sg.glowMats = pm.mats;
+    }
 
     const bossAuraPlayer = new THREE.Mesh(
       new THREE.RingGeometry(0.85, 1.08, 36),
@@ -1515,6 +1575,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
         buildCampMesh(c);
       });
       applyJungleModels(); // (if the jungle bundle already loaded; otherwise notifyJungleModelsReady does it)
+      applySpyglassModel(); // (same for the props: notifyPropModelsReady)
     }
 
     // =========================================================
@@ -3032,12 +3093,21 @@ window.MOBA_PHASE1_ENGINE = (function () {
       const wz = hero.z + Math.cos(ang) * dist;
 
       const wGrp = new THREE.Group();
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 1.1, 8), goldTrimMat);
-      post.position.y = 0.55;
-      wGrp.add(post);
-      const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
-      eye.position.y = 1.25;
-      wGrp.add(eye);
+      // the ward prop when it's loaded (assets/game/props), with a faint blue glow; else the code-built post + spinning eye
+      const wm = typeof propModel === 'function' && propModel('ward', (sz) => 1.5 / sz.y, { ownMaterials: true });
+      let eye;
+      if (wm) {
+        wm.mats.forEach((mt) => { mt.emissive = new THREE.Color(0x38bdf8); mt.emissiveIntensity = mt.map ? 0.25 : 0.12; if (mt.map) mt.emissiveMap = mt.map; });
+        wGrp.add(wm.obj);
+        eye = new THREE.Object3D(); // (nothing spins on the prop)
+      } else {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 1.1, 8), goldTrimMat);
+        post.position.y = 0.55;
+        wGrp.add(post);
+        eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        eye.position.y = 1.25;
+        wGrp.add(eye);
+      }
       const vRing = new THREE.Mesh(
         new THREE.RingGeometry(15.8, 16.0, 48),
         new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.22 })
@@ -3400,12 +3470,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
     const botMonoliths = [];
     function spawnBotCataclysmMonolith(b, tx, tz, pulseDmg, collapseDmg) {
       const grp = new THREE.Group();
-      const obelisk = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.68, 0),
-        new THREE.MeshStandardMaterial({ color: 0x3b0764, emissive: 0xd946ef, emissiveIntensity: 0.75, roughness: 0.25, metalness: 0.8 })
-      );
-      obelisk.scale.set(0.85, 2.4, 0.85);
-      obelisk.position.y = 1.85;
+      const obelisk = makeMonolithObelisk(); // (js/heroes/sorceress.js: the monolith prop or the code-built one)
       grp.add(obelisk);
 
       const zoneRing = new THREE.Mesh(
@@ -3470,21 +3535,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
       rim.position.y = 0.04;
       group.add(rim);
 
-      const postGeo = new THREE.CylinderGeometry(0.16, 0.22, 2.35, 7);
-      const orbGeo = new THREE.OctahedronGeometry(0.24, 0);
-      const orbMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const px = Math.cos(a) * radius;
-        const pz = Math.sin(a) * radius;
-        const post = new THREE.Mesh(postGeo, stoneBaseMat);
-        post.position.set(px, 1.17, pz);
-        post.castShadow = true;
-        group.add(post);
-        const orb = new THREE.Mesh(orbGeo, orbMat);
-        orb.position.set(px, 2.5, pz);
-        group.add(orb);
-      }
+      addPitPosts(group, radius, stoneBaseMat); // (js/heroes/brawler.js: pit post props or code-built posts)
       group.position.set(x, 0, z);
       scene.add(group);
 
@@ -3808,7 +3859,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
         // Brawler 7L Shrinking Ring: 30% smaller by the end
         if (cb && ar.r0 && unitTalent(cb, 7) === 'L') {
           ar.r = ar.r0 * (1 - 0.30 * THREE.MathUtils.clamp(1 - ar.life / ar.dur, 0, 1));
-          ar.group.scale.set(ar.r / ar.r0, 1, ar.r / ar.r0);
+          scalePitArena(ar.group, ar.r / ar.r0);
         }
         const casterLeft = !cb || cb.respawnTimer > 0 || Math.hypot(cb.x - ar.x, cb.z - ar.z) > ar.r + 0.35;
         if (ar.life <= 0 || casterLeft) {
@@ -5646,6 +5697,7 @@ window.MOBA_PHASE1_ENGINE = (function () {
       notifyMinionTemplatesReady: () => prewarmMinionRigs(),
       // Map models finished loading (boot.js): rebuild structure visuals with them, keeping game state
       notifyJungleModelsReady: () => applyJungleModels(),
+      notifyPropModelsReady: () => applySpyglassModel(),
       notifyMapModelsReady: () => {
         applyCastleModels();
         structures.forEach((s) => {

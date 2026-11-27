@@ -21,17 +21,25 @@ Serve `~/Documents/GitHub` (threaded `python3 -m http.server 8090`), then `tools
 - Sandboxed agents: headless Chrome, localhost requests and `~/.local/gltfpack` need the sandbox bypassed.
 
 ## Dev URL flags (arena3d.html?...)
-- `hero=<id>` start as that hero. `heroshot[=lmb|Q|E|R|run|<clip>]` logs a 3/4 close-up of the player;
-  `shotdelay=<s>` waits longer first (12 or so to let props load).
+- `hero=<id>` start as that hero, `wtf` no cooldowns or level locks (casts R at level 1). `heroshot[=lmb|Q|E|R|F|run|<clip>]` logs a 3/4 close-up of the player;
+  `shotdelay=<s>` waits longer first (12 or so to let props load;
+  headless game time crawls, so ability shots need 40+ to see what landed).
 - `shotat=x,z&reveal&shotdist=<m>` three close-ups around a map point (e.g. golem camp `-29,-5`, `shotdist=6`).
   `shotbot=<bot id>`, `shotbone=<Bone>` same idea around a bot or a bone. Pair these with `heroshot`.
 - `mapshot[=cx,cz,halfWidth]` top-down render of the map (or a region); `shotdelay` works here too.
 - `talenttest`, `itemtest`, `selftest`, `duel`, `profile`, `simfast&botlog=N`, `norender` (headless speed),
   `devdie=N`, `devturret=N`, `clipscan=<hero>`, `devtuck` (Imp's tucked-cannon pose), `chaoscarry=<hero>`.
 
-## Props waiting for textures (batch 2026-11-22, meshes in assets/props/ and assets/map/spyglass/)
-Each needs texturing, `tools/add_asset.py` + `tools/pack_assets.py`, then code to use it:
-- **Monolith:** the Sorceress R. **Pit post:** the Brawler's arena. **Ward:** a vision ward (exact use still to design).
-- **Spyglass:** on the lookout deck. **Bear trap:** the Coyote Q. Its mesh is weak (one jaw toothless, springs fused
-  into a bar); the user decides whether to texture it as is or re-roll.
+## Props batch 2026-11-22: wired in, waiting for textures
+Code is in (2026-11-27). `assets/game/props/` holds **untextured stand-ins** (simplified, packed meshes shown in flat
+colors from `PROP_STANDIN` in boot.js). `propModel(name, sizeTo, opts)` in boot.js hands out copies; every use falls back
+to the old code-built mesh when a prop is missing.
+- **Monolith:** the Sorceress R (player + bot, `makeMonolithObelisk` in sorceress.js). **Pit post:** the Brawler's arena
+  (`addPitPosts` / `scalePitArena` in brawler.js). **Spyglass:** the lookout deck (`applySpyglassModel` in the engine cuts
+  it into tripod + sweeping head). **Bear trap:** the Coyote Q (one piece, so the snap squeezes it shut).
+  **Ward:** the Observer Ward (F, `placeWard` in the engine; only the player places wards, bots don't).
+- To finish one: texture `<name>_untextured.glb` in Hunyuan, `tools/glb_slim.py <raw> <name>_game.glb`, then
+  `tools/add_asset.py props <key>GlbB64 <name>_game.glb <file>.glb` (keys and files in `assets/game/props/manifest.js`)
+  and `tools/pack_assets.py`. No code change needed.
+- Bear trap mesh is weak (one jaw toothless, springs fused into a bar); the user decides whether to texture it as is or re-roll.
 - Also queued with Tripo: a scrap heap (the Imp's scrap), minion sword and bow, later the ballista.
